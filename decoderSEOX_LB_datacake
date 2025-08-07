@@ -1,0 +1,105 @@
+function Decoder(bytes, port) {
+  var fields = [];
+
+  if (port === 2) {
+    var Node_type = "SE0X-LB";
+    fields.push({ field: "Node_type", value: Node_type });
+
+    var BatV = ((bytes[0] << 8 | bytes[1]) & 0x3FFF) / 1000;
+    fields.push({ field: "BatV", value: BatV });
+
+    var mod = (bytes[4] >> 7) & 0x01;
+    fields.push({ field: "Mod", value: mod });
+
+    var i_flag = (bytes[4] >> 6) & 0x01;
+    fields.push({ field: "i_flag", value: i_flag });
+
+    var type = bytes[4] & 0x0F;
+    var s_flag = "";
+    for (var i = 0; i < 4; i++) {
+      s_flag += ((type >> (3 - i)) & 0x01) ? "1" : "0";
+    }
+    fields.push({ field: "s_flag", value: s_flag });
+
+    var tempRaw = (bytes[2] << 8) | bytes[3];
+    if (bytes[2] & 0x80) {
+      tempRaw |= 0xFFFF0000;
+    }
+    var temp_DS18B20 = (tempRaw / 10).toFixed(2);
+    fields.push({ field: "temp_DS18B20", value: temp_DS18B20 });
+
+    var channel = [
+      "TEMP_SOIL1", "WATER_SOIL1", "CONDUCT_SOIL1",
+      "TEMP_SOIL2", "WATER_SOIL2", "CONDUCT_SOIL2",
+      "TEMP_SOIL3", "WATER_SOIL3", "CONDUCT_SOIL3",
+      "TEMP_SOIL4", "WATER_SOIL4", "CONDUCT_SOIL4"
+    ];
+
+    var raw = [
+      "RAW_DIELECTRIC1", "RAW_WATER1", "RAW_CONDUCT1",
+      "RAW_DIELECTRIC2", "RAW_WATER2", "RAW_CONDUCT2",
+      "RAW_DIELECTRIC3", "RAW_WATER3", "RAW_CONDUCT3",
+      "RAW_DIELECTRIC4", "RAW_WATER4", "RAW_CONDUCT4"
+    ];
+
+    if (mod === 0) {
+      for (var i = 0, j = 0, k = 0; i < 4; i++, j += 6, k += 3) {
+        if (((type >> (3 - i)) & 0x01) === 1) {
+          var temp = bytes[7 + j] << 8 | bytes[8 + j];
+          var tempVal = ((temp & 0x8000) === 0) ? (temp / 100) : ((temp - 0xFFFF) / 100);
+          fields.push({ field: channel[k], value: +tempVal.toFixed(2) });
+
+          var water = (bytes[5 + j] << 8 | bytes[6 + j]) / 100;
+          fields.push({ field: channel[k + 1], value: +water.toFixed(2) });
+
+          var conduct = bytes[9 + j] << 8 | bytes[10 + j];
+          fields.push({ field: channel[k + 2], value: conduct });
+        }
+      }
+    } else {
+      for (var i = 0, j = 0, k = 0; i < 4; i++, j += 6, k += 3) {
+        if (((type >> (3 - i)) & 0x01) === 1) {
+          var diel = (bytes[5 + j] << 8 | bytes[6 + j]) / 10;
+          fields.push({ field: raw[k], value: +diel.toFixed(1) });
+
+          var waterRaw = bytes[7 + j] << 8 | bytes[8 + j];
+          fields.push({ field: raw[k + 1], value: waterRaw });
+
+          var conductRaw = bytes[9 + j] << 8 | bytes[10 + j];
+          fields.push({ field: raw[k + 2], value: conductRaw });
+        }
+      }
+    }
+
+    return fields;
+  }
+
+  if (port === 5) {
+    if (bytes[0] === 0xF9) {
+      fields.push({ field: "SENSOR_MODEL", value: "SE0X-LB" });
+    }
+
+    var bandMap = {
+      1: "EU868", 2: "US915", 3: "IN865", 4: "AU915",
+      5: "KZ865", 6: "RU864", 7: "AS923", 8: "AS923_1",
+      9: "AS923_2", 10: "AS923_3", 11: "CN470",
+      12: "EU433", 13: "KR920", 14: "MA869"
+    };
+
+    var bandCode = bytes[3];
+    fields.push({ field: "FREQUENCY_BAND", value: bandMap[bandCode] || "UNKNOWN" });
+
+    var subBand = (bytes[4] === 0xFF) ? "NULL" : bytes[4];
+    fields.push({ field: "SUB_BAND", value: subBand });
+
+    var fwVer = (bytes[1] & 0x0F) + "." + ((bytes[2] >> 4) & 0x0F) + "." + (bytes[2] & 0x0F);
+    fields.push({ field: "FIRMWARE_VERSION", value: fwVer });
+
+    var bat = ((bytes[5] << 8 | bytes[6]) / 1000);
+    fields.push({ field: "BAT", value: bat });
+
+    return fields;
+  }
+
+  return [{ field: "error", value: "Unknown fPort: " + port }];
+}
